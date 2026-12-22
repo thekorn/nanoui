@@ -3,9 +3,11 @@
 //! end, or on a new one below the rest. When there is none, a run of shelves
 //! holding only pictures that may leave is emptied and used in place: the
 //! pictures still drawn stay where they are, so scrolling past large
-//! pictures packs each once as it comes, without moving the others. Only
-//! when that fails does the atlas double (while its limit allows) or, once
-//! a frame, the pictures in view move together (`compact`).
+//! pictures packs each once as it comes, without moving the others. When
+//! that fails and what the last two paints drew fills at most half the
+//! atlas, that is packed again at its size; only then does the atlas double
+//! (while its limit allows) or, once a frame, the pictures in view move
+//! together (`compact`).
 const std = @import("std");
 const images = @import("images.zig");
 const Images = images.Images;
@@ -60,6 +62,14 @@ pub fn allocate(im: *Images, w: u32, h: u32, need: Need) ?[2]u32 {
     // A skirt's picture never grows the atlas or moves others.
     if (need == .optional) return null;
     if (need == .visible) if (reclaim(im, w, h, .hidden)) |at| return at;
+    // Pictures the last two paints didn't draw, on shelves with ones they
+    // did, free no shelf: they'd keep the atlas doubling while it is mostly
+    // left over. When what was drawn fits in half of it, that is packed
+    // again at this size instead, and the rest leave.
+    if (!im.reset_during_frame and drawnArea(im, w, h) * 2 <= @as(u64, im.side) * im.side) {
+        repack(im, .stale);
+        if (place(im, w, h)) |at| return at;
+    }
     while (grow(im, w, h)) if (place(im, w, h)) |at| return at;
     // Nor does a frame move them twice: the next frame may (`refused`).
     if (im.reset_during_frame) {
@@ -194,6 +204,18 @@ fn reclaim(im: *Images, w: u32, h: u32, ev: Evict) ?[2]u32 {
     im.resets +%= 1;
     if (im.sink) |sk| if (sk.reuse) |reuse| reuse(sk.ctx);
     return put(im, run[0], w, h);
+}
+
+/// The room the pictures the last two paints drew take, and a `w` × `h`
+/// one, with their padding.
+fn drawnArea(im: *const Images, w: u32, h: u32) u64 {
+    var area: u64 = @as(u64, w + pad) * (h + pad);
+    var it = im.entries.iterator();
+    while (it.next()) |kv| {
+        if (kv.value_ptr.entry == null or evictable(im, kv.value_ptr.*, .stale)) continue;
+        area += @as(u64, kv.value_ptr.at[2] + pad) * (kv.value_ptr.at[3] + pad);
+    }
+    return area;
 }
 
 /// Doubles the atlas while its limit allows, and packs again what the last

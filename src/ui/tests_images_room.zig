@@ -124,6 +124,34 @@ test "a picture in view with no room moves those in view together, drawn right a
     }
 }
 
+test "pictures drawn two paints ago, on shelves with ones still drawn, don't make the atlas double" {
+    const gpa = testing.allocator;
+    // Nine 600×600 pictures fill the 2048 atlas: three a shelf.
+    var set = try Set.init(gpa, 10, 600, 600);
+    defer set.deinit();
+    var im: Images = .{ .gpa = gpa, .limits = .{ .atlas_side = 4096 } };
+    defer im.deinit();
+    var f: Frame = .{};
+    defer f.deinit(gpa);
+    var all: [9]Pic = undefined;
+    for (&all, 0..) |*p, k| p.* = .{ .k = k };
+    // Over two frames, as a paint decodes eight.
+    try paint(&im, &set, &all, &f, false);
+    try paint(&im, &set, &all, &f, false);
+    for (0..9) |k| try testing.expect(f.drew(&im, k));
+    // Then one of each shelf, for two frames, and a new one.
+    const few = [_]Pic{ .{ .k = 0 }, .{ .k = 3 }, .{ .k = 6 } };
+    try paint(&im, &set, &few, &f, false);
+    const more = few ++ [_]Pic{.{ .k = 9 }};
+    try paint(&im, &set, &more, &f, false);
+    for ([_]usize{ 0, 3, 6, 9 }) |k| try testing.expect(f.drew(&im, k));
+    try testing.expectEqual(images.size, im.side);
+    // What fills more than half of it still makes it larger.
+    const many = [_]Pic{ .{ .k = 0 }, .{ .k = 1 }, .{ .k = 2 }, .{ .k = 3 }, .{ .k = 4 }, .{ .k = 5 }, .{ .k = 6 }, .{ .k = 7 }, .{ .k = 8 }, .{ .k = 9 } };
+    try paint(&im, &set, &many, &f, false);
+    try testing.expectEqual(@as(u32, 4096), im.side);
+}
+
 test "a skirt's picture never grows the atlas or takes room from one in view" {
     const gpa = testing.allocator;
     var set = try Set.init(gpa, 8, 1000, 600);
