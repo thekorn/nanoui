@@ -22,6 +22,10 @@ lib fixed (`tools/ios/zig-lib.sh`), Android the Android SDK and NDK.
   adding to it. `zig build lines` checks it and must pass. The one
   exception: upstream license texts kept verbatim in `third_party/licenses/`,
   which must not be split or edited.
+  Count physical lines after the applicable formatter has run, including
+  comments and blank lines. Format Zig with `zig fmt` before checking the
+  limit. Do not compress statements or remove useful comments and spacing
+  to fit: split a coherent responsibility into another file instead.
 - **Zig 0.17.0.** Use its APIs (`std.process.Init`, `std.Io`, `@Fn`,
   `std.lang.Type`'s `field_names`/`field_types`/`decl_names`), not older idioms.
 - **No C shims.** Native code is called directly: the Objective-C runtime
@@ -145,9 +149,14 @@ src/platform.zig      what differs by OS below the UI (event loop, clipboard)
 src/linux/            GTK 3 backend: app, window, surface (GL area or CPU), dialogs, fd watches,
                       global shortcuts (X11 grabs; Wayland GlobalShortcuts portal;
                       global_shortcuts_model: tested everywhere), window_widget
-                      (widget-style windows; widget_model: what each session is asked),
+                      (widget-style windows; widget_model: what each session is asked;
+                      widget_place, place_model: where an overlay is, which GTK 4 leaves to nanoui;
+                      load_order: whether gtk4-layer-shell came in time for GTK;
+                      layer_probe: Wayland or XWayland for an overlay, before GTK starts),
                       drop_files (files dropped on native views);
-                      webkit: WebKitGTK, loaded with dlopen
+                      webkit: WebKitGTK, loaded with dlopen;
+                      page_scope: which of a page's loads has loadPageRequest's headers
+                      (tested everywhere)
 src/windows/          Win32 backend: app, window, surface (events, frames) +
                       surface_gpu (paint, D3D11 present), d3d (swap chain),
                       ime (IMM32), win32 (the extern layer), desktop, dialog,
@@ -163,18 +172,24 @@ src/windows/          Win32 backend: app, window, surface (events, frames) +
 src/ios/              UIKit backend: app and scenes, windows as stacked screens
                       (app_stack.zig: present / dismiss),
                       surface (Metal view), touch (pointer, scrolling, flings),
+                      pencil (Apple Pencil: force, tilt, samples, hover, double-tap, squeeze),
                       keys (hardware keys, software keyboard), desktop, dialogs
 src/android/          NativeActivity backend: the activity and the app's thread (activity,
                       main, launch, calls), JNI, windows as stacked screens, surface
                       (EGL, or the CPU), touch, keys and the keyboard (ime), bars and
                       insets, desktop, dialogs (AlertDialog), fd watches, Zig std's
                       workarounds for bionic (sigaction, lookup)
+src/sdl/              nanoui.sdl: one view in an SDL 2 window (dlopen), for Linux devices with
+                      OpenGL ES 3 and no GTK; not an App host. surface (frames, OpenGL ES or the CPU),
+                      window (the context, a transparent Wayland surface), loop (waits without
+                      polling, wakes), events, keys and spatial (a remote's D-pad), edit (clipboard),
+                      cursor; docs/sdl.md
 src/menu_accel.zig    menus as accelerators (Linux, Windows, iOS, Android)
 src/kit/              nanoui.kit: components after GPUI Kit (buttons, overlays, tabs, forms);
                       menu.zig: submenus; safe_triangle.zig: aim prediction (on by default)
 tools/*.Dockerfile    Linux (GTK, Xvfb) and Windows (Wine) test images
 tools/ios/            app bundles (bundle.zig, finish.sh, check-bundle.sh), the Simulator (sim.sh), Zig's lib fixed (zig-lib.sh)
-tools/android/        APKs (apk.zig: the SDK, the manifest, aapt2, pack.zig, apksigner), run.sh, emulator.sh
+tools/android/        APKs (apk.zig: the SDK, the manifest and theme.zig's theme, aapt2, pack.zig, apksigner), run.sh, emulator.sh
 examples/             hello (webview), counter and gallery (native UI), menu (safe triangle), browser (local and remote pages)
 hillclimb/            headless benchmarks against mygo (its own package)
 apps/nanoterm/        the first app: a Warp-like terminal with ACP agents
@@ -209,13 +224,14 @@ zig build run-hello       # webview + typed IPC
 zig build run-counter     # native UI
 zig build run-gallery     # native UI widgets
 zig build run-menu        # submenu safe triangle
+zig build sdl-osd         # the SDL host's example (Linux): zig-out/bin/sdl-osd
 zig build gen             # write examples/hello/frontend/nanoui.{js,d.ts}
 zig build $(sh tools/ios/zig-lib.sh) run-gallery -Dtarget=aarch64-ios-simulator   # the gallery in a simulator booted headless (xcrun simctl boot)
 sh tools/android/emulator.sh   # an Android emulator without a window (stop: sh tools/android/emulator.sh stop)
 zig build run-gallery -Dtarget=aarch64-linux-android   # the gallery on it (or a phone), its log here
 zig build test-bin -Dtarget=aarch64-linux-android --prefix zig-out/android-tests   # the tests for a device:
 adb push zig-out/android-tests/bin/nanoui-tests /data/local/tmp && adb shell /data/local/tmp/nanoui-tests
-zig build test-tools      # the Android build tools' own tests (zip writing, the manifest)
+zig build test-tools      # the Android build tools' own tests (zip writing, the manifest, the theme)
 sh tools/version.sh 0.2.1 # set the version; commit, push tag v0.2.1 to release
 cd hillclimb && zig build run -- --label "change"   # climb: compare with mygo and history
 cd apps/nanomon && zig build test --fork=../..     # an app (a submodule) against this nanoui, not its pinned one
